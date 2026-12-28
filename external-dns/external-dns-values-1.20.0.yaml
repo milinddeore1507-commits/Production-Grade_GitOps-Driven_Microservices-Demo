@@ -224,16 +224,18 @@ policy: upsert-only  # @schema enum:[create-only, sync, upsert-only]; type:strin
 # Valid values are `txt`, `aws-sd`, `dynamodb` & `noop`.
 registry: txt  # @schema enum:[txt, aws-sd, dynamodb, noop]; default: "txt"
 # -- (string) Specify an identifier for this instance of _ExternalDNS_ when using a registry other than `noop`.
-txtOwnerId:  # @schema type:[string, null]; default: null
+txtOwnerId: terraform-cluster  # Replace with a unique identifier for this cluster.
 # -- (string) Specify a prefix for the domain names of TXT records created for the `txt` registry.
 # Mutually exclusive with `txtSuffix`.
-txtPrefix:  # @schema type:[string, null]; default: null
+txtPrefix: "extdns-%{record_type}."  # @schema type:[string, null]; default: null
 # -- (string) Specify a suffix for the domain names of TXT records created for the `txt` registry.
 # Mutually exclusive with `txtPrefix`.
 txtSuffix:  # @schema type:[string, null]; default: null
 
 # -- Limit possible target zones by domain suffixes.
-domainFilters: []
+domainFilters:
+  # Keep this aligned with DOMAIN_FILTER below.
+  - milinddeore.shop
 
 # -- Intentionally exclude domains from being managed.
 excludeDomains: []
@@ -252,26 +254,48 @@ managedRecordTypes: []  # @schema type: [array, null]; item: string; uniqueItems
 
 provider:  # @schema type: [object, string]
   # -- _ExternalDNS_ provider name; for the available providers and how to configure them see [README](https://github.com/kubernetes-sigs/external-dns/blob/master/charts/external-dns/README.md#providers).
-  name: aws
+  name: webhook
   webhook:
     image:
       # -- (string) Image repository for the `webhook` container.
-      repository:  # @schema type:[string, null]; default: null
+      repository: ghcr.io/hayone1/external-dns-hostinger-webhook  # @schema type:[string, null]; default: null
       # -- (string) Image tag for the `webhook` container.
-      tag:  # @schema type:[string, null]; default: null
+      tag: "0.2.0@sha256:0ed0b92a83fdb0649082507dd285fa5bdaf1de9e0193074c8c3fc9243dff1ab1"  # @schema type:[string, null]; default: null
       # -- Image pull policy for the `webhook` container.
       pullPolicy: IfNotPresent
     # -- [Environment variables](https://kubernetes.io/docs/tasks/inject-data-application/define-environment-variable-container/) for the `webhook` container.
-    env: []
+    env:
+      # Create this Secret in the external-dns namespace; never put the API token in this file.
+      - name: HOSTINGER_API_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: hostinger-credentials
+            key: api-token
+      - name: DOMAIN_FILTER
+        value: milinddeore.shop  # Replace with the Hostinger DNS zone to manage.
     # -- Extra arguments to provide for the `webhook` container.
     args: []
     # -- Extra [volume mounts](https://kubernetes.io/docs/concepts/storage/volumes/) for the `webhook` container.
     extraVolumeMounts: []
     # -- [Resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) for the `webhook` container.
-    resources: {}
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
     # -- [Pod security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container) for the `webhook` container.
     # @default -- See _values.yaml_
-    securityContext: {}
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      seccompProfile:
+        type: RuntimeDefault
     # -- [Liveness probe](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) configuration for the `external-dns` container.
     # @default -- See _values.yaml_
     livenessProbe:
@@ -287,7 +311,7 @@ provider:  # @schema type: [object, string]
     # @default -- See _values.yaml_
     readinessProbe:
       httpGet:
-        path: /healthz  # @schema type:[string, null]; default: null
+        path: /readyz  # @schema type:[string, null]; default: null
         port: http-webhook  # @schema type:[integer,string]; default: string
       initialDelaySeconds: 5  # @schema type:[integer, null]; default: null
       periodSeconds: 10  # @schema type:[integer, null]; default: null
@@ -310,7 +334,10 @@ provider:  # @schema type: [object, string]
 
 # -- Extra arguments to provide to _ExternalDNS_.
 # An array or map can be used, with maps allowing for value overrides; maps also support slice values to use the same arg multiple times.
-extraArgs: {}  # @schema type: [array, null, object]; item: string; uniqueItems: true
+extraArgs:  # @schema type: [array, null, object]; item: string; uniqueItems: true
+  - --txt-wildcard-replacement=wildcard
+  - --webhook-provider-read-timeout=30s
+  - --webhook-provider-write-timeout=60s
 
 secretConfiguration:
   # -- If `true`, create a `Secret` to store sensitive provider configuration (**DEPRECATED**).
