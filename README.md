@@ -494,6 +494,14 @@ eksctl utils associate-iam-oidc-provider \
     - `-set vpcId=vpc-xxxxxxxx`
         
         Replace `*my-cluster*` with the name of your cluster. In the following command, `aws-load-balancer-controller` is the Kubernetes service account that you created in a previous step.
+  
+      kubectl create serviceaccount aws-load-balancer-controller \
+  -n kube-system
+
+kubectl annotate serviceaccount aws-load-balancer-controller \
+  -n kube-system \
+  eks.amazonaws.com/role-arn=arn:aws:iam::776163183253:role/eksctl-terraform-cluster-addon-iamserviceacco-Role1-pLlgw2UWksBM \
+  --overwrite
         
         ```bash
         helm upgrade -i aws-load-balancer-controller eks/aws-load-balancer-controller \
